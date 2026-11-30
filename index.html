@@ -262,7 +262,7 @@ function amtechOpenTravelerVerification(qrText) {
   const traveler = amtechParseTravelerQR(qrText);
   const url = amtechGetVerifiedDestination();
 
-  url.searchParams.set('page', 'traveler-verification');
+  url.searchParams.set('page', AMTECH_SCAN_MODE === 'final-test' ? 'final-test' : 'traveler-verification');
   url.searchParams.set('traveler', qrText.trim());
 
   window.location.assign(url.toString());
