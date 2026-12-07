@@ -60,6 +60,9 @@
     .error {
       color: #b00020;
     }
+  
+    .status.error { color:#C00000; font-size:20px; font-weight:700; line-height:1.45; overflow-wrap:anywhere; }
+    .status.success { color:#008000; font-size:20px; font-weight:700; line-height:1.45; overflow-wrap:anywhere; }
   </style>
 </head>
 
@@ -454,6 +457,7 @@ if (AMTECH_SCAN_MODE === 'pvc-material') {
     'TTM material recognized: ' + material.traceId;
 
   statusMessage.classList.remove('error');
+  statusMessage.classList.add('success');
 
   amtechOpenPVCMaterialRegistration(result.data);
   return;
@@ -479,6 +483,7 @@ activitySelection.style.display = 'block';
 materialRegistrationButton.disabled = true;
 productionReportingButton.disabled = true;
 statusMessage.classList.remove('error');
+statusMessage.classList.add('success');
    
 
 
@@ -506,6 +511,7 @@ if (AMTECH_SCAN_MODE === 'pvc-ticket') {
     statusMessage.textContent =
       'QR rejected: ' + error.message;
 
+    statusMessage.classList.remove('success');
     statusMessage.classList.add('error');
     return;
   }
@@ -526,11 +532,13 @@ try {
   amtechGetVerifiedDestination();
 } catch (error) {
   statusMessage.textContent = error.message;
-  statusMessage.classList.add('error');
+  statusMessage.classList.remove('success');
+    statusMessage.classList.add('error');
   return;
 }
 
   startButton.disabled = true;
+  statusMessage.classList.remove('success');
   statusMessage.textContent = 'Opening camera...';
   statusMessage.classList.remove('error');
 
@@ -560,6 +568,7 @@ scanFrameId = requestAnimationFrame(scanCameraFrame);
     stopCamera();
     statusMessage.textContent =
       'Unable to open camera: ' + error.message;
+    statusMessage.classList.remove('success');
     statusMessage.classList.add('error');
   } finally {
     startButton.disabled = false;
@@ -590,6 +599,8 @@ startButton.addEventListener('click', startCamera);
 
 cancelButton.addEventListener('click', function() {
   stopCamera();
+  statusMessage.classList.remove('success');
+  statusMessage.classList.remove('error');
   statusMessage.textContent = 'Camera scanning stopped.';
 });
 
