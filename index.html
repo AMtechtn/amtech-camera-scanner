@@ -211,7 +211,8 @@ function amtechParseTTMMaterialQR(qrText) {
     'AMTECH TRACE ID',
     'PART NUMBER',
     'HEAT NUMBER',
-    'LOT NUMBER'
+    'LOT NUMBER',
+    'CORRECTION VERSION'
   ];
 
   for (const line of lines) {
@@ -236,7 +237,9 @@ function amtechParseTTMMaterialQR(qrText) {
   }
 
   if (
-    Object.keys(fields).length !== 4 ||
+    allowed.slice(0, 4).some(key => !fields[key]) ||
+    (fields['CORRECTION VERSION'] &&
+      !/^REQ-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(fields['CORRECTION VERSION'])) ||
     !/^AT-\d{6}$/.test(fields['AMTECH TRACE ID'])
   ) {
     throw new Error('Incomplete or invalid TTM material label.');
@@ -246,7 +249,8 @@ function amtechParseTTMMaterialQR(qrText) {
     traceId: fields['AMTECH TRACE ID'],
     partNumber: fields['PART NUMBER'],
     heatNumber: fields['HEAT NUMBER'],
-    lotNumber: fields['LOT NUMBER']
+    lotNumber: fields['LOT NUMBER'],
+    correctionVersion: fields['CORRECTION VERSION'] || ''
   };
 }
 
