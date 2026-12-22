@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AMTECH | QR lookup</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#17365d;font:18px/1.45 Arial,sans-serif}
+main{margin:4vh auto;width:min(94%,650px);padding:clamp(18px,4vw,36px);background:white;border-radius:12px;box-shadow:0 4px 16px #0001;text-align:center}
+h1{font-size:26px;margin:6px 0}strong{font-size:15px;letter-spacing:2px;color:#0756a3}
+button{width:100%;font:bold 18px Arial;padding:18px;margin:8px 0;border:2px solid #0756a3;border-radius:8px;color:white;background:#0756a3}
+#back{color:#17365d;background:white;border-color:#17365d}button:disabled{opacity:.6}
+video{width:100%;max-height:52vh;background:black;border-radius:8px}p{margin:14px 0}
+.error{color:#b00020;font-weight:bold}
+</style></head><body>
+<main><strong>AMTECH</strong><h1 id="title">QR lookup</h1>
+<p id="msg" role="status">Open this scanner from View Material or Replacement Production.</p>
+<video hidden playsinline muted autoplay></video>
+<button id="start" hidden>START CAMERA</button><button hidden id="back">BACK TO AMTECH</button>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
+<script>
+'use strict';
+function amtechParseTravelerQR(qrText) {
+  const text = String(qrText || '').trim();
+  const fields = text.split('|');
+
+  if (fields[0] !== 'AMTECH-PO-V1') {
+    throw new Error('Not a valid AMTECH traveler QR code.');
+  }
+
+  const data = {};
+
+  fields.slice(1).forEach(function(field) {
+    const separator = field.indexOf('=');
+
+    if (separator <= 0) {
+      throw new Error('Invalid traveler field.');
+    }
+
+    const key = field.slice(0, separator).trim();
+    const value = field.slice(separator + 1).trim();
+
+    if (!key || !value ||
+        Object.prototype.hasOwnProperty.call(data, key)) {
+      throw new Error('Invalid or duplicate traveler field.');
+    }
+
+    if (!['PO', 'CUSTOMER', 'PART', 'QTY'].includes(key)) {
+      throw new Error('Unexpected traveler field: ' + key);
+    }
+
+    data[key] = value;
+  });
+
+  if (!data.PO || !data.CUSTOMER || !data.PART) {
+    throw new Error('Traveler information is incomplete.');
+  }
+
+  if (data.QTY !== undefined &&
+      (!/^[1-9]\d*$/.test(data.QTY) ||
+       !Number.isSafeInteger(Number(data.QTY)))) {
+    throw new Error('Invalid production order quantity.');
+  }
+
+  return data;
+}
+
+function amtechParseTTMMaterialQR(qrText) {
+  const lines = String(qrText || '')
+    .trim()
+    .split(/\r?\n/);
+
+  const fields = {};
+
+  const allowed = [
+    'AMTECH TRACE ID',
+    'PART NUMBER',
+    'HEAT NUMBER',
+    'LOT NUMBER',
+    'CORRECTION VERSION'
+  ];
+
+  for (const line of lines) {
+    const separator = line.indexOf(':');
+
+    if (separator < 1) {
+      throw new Error('Invalid TTM material label.');
+    }
+
+    const key = line.slice(0, separator).trim().toUpperCase();
+    const value = line.slice(separator + 1).trim();
+
+    if (
+      !allowed.includes(key) ||
+      !value ||
+      Object.prototype.hasOwnProperty.call(fields, key)
+    ) {
+      throw new Error('Invalid or duplicate material label field.');
+    }
+
+    fields[key] = value;
+  }
+
+  if (
+    allowed.slice(0, 4).some(key => !fields[key]) ||
+    (fields['CORRECTION VERSION'] &&
+      !/^REQ-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(fields['CORRECTION VERSION'])) ||
+    !/^AT-\d{6}$/.test(fields['AMTECH TRACE ID'])
+  ) {
+    throw new Error('Incomplete or invalid TTM material label.');
+  }
+
+  return {
+    traceId: fields['AMTECH TRACE ID'],
+    partNumber: fields['PART NUMBER'],
+    heatNumber: fields['HEAT NUMBER'],
+    lotNumber: fields['LOT NUMBER'],
+    correctionVersion: fields['CORRECTION VERSION'] || ''
+  };
+}
+
+
+const el=id=>document.getElementById(id), video=document.querySelector('video'), start=el('start'), back=el('back');
+const args=new URLSearchParams(location.search),mode=args.get('mode'),view=mode==='material',app=args.get('app');
+const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+let stream,epoch=0,frameId,ready=false;
+function message(t,error=false){el('msg').textContent=t;el('msg').className=error?'error':''}
+function stop(){
+ epoch++;cancelAnimationFrame(frameId);
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=null;video.srcObject=null;video.hidden=true;start.disabled=false;start.hidden=!ready;
+}
+function finish(value=''){
+ if(!ready)return;
+ stop();
+ const u=new URL(app);
+ u.searchParams.set('page',view?'view-material':'home');
+ u.hash=new URLSearchParams({lookup:mode,id:value}).toString();
+ location.replace(u.href);
+}
+function parse(raw){
+ const text=raw.trim();
+ if(text.length>3000)throw Error('QR code is too long.');
+ if(view){
+  if(/^AT-\d{6}$/.test(text))return text;
+  if(!text.startsWith('AMTECH-PO-V1|'))return amtechParseTTMMaterialQR(text).traceId;
+ }
+ const id=amtechParseTravelerQR(text).PO;
+ if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,149}$/.test(id))throw Error('Check the order number or enter it manually.');
+ return id;
+}
+function frame(n){
+ if(n!==epoch||!stream)return;
+ try{
+  if(video.readyState>=2 && video.videoWidth){
+   const scale=Math.min(1,1280/Math.max(video.videoWidth,video.videoHeight));
+   const w=canvas.width=Math.round(video.videoWidth*scale),h=canvas.height=Math.round(video.videoHeight*scale);
+   ctx.drawImage(video,0,0,w,h);
+   const qr=jsQR(ctx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
+   if(qr){
+    const raw=qr.data.trim().replace(/\r\n/g,'\n');
+    if(view && raw==='AMTECH TRACE ID: TEST-0001\nPART NUMBER: TEST-TTM\nHEAT NUMBER: TEST-H01\nLOT NUMBER: TEST-L01'){
+     stop();message('Test label TEST-0001 read successfully. No production lookup was sent.');return;
+    }
+    let id;
+    try{id=parse(raw)}catch(err){stop();message(view?'Scan a valid TTM material label or production traveler.':'Scan the original production traveler. A material label cannot be used here.',true);return}
+    finish(id);return;
+   }
+  }
+  frameId=requestAnimationFrame(()=>frame(n));
+ }catch(e){stop();message('Could not read the camera frame. Try again or return to manual entry.',true)}
+}
+start.onclick=async()=>{
+ if(!ready||start.disabled)return;
+ const n=++epoch;
+ start.disabled=true;message('Opening camera…');
+ try{
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+  if(epoch!==n){s.getTracks().forEach(t=>t.stop());return}
+  stream=s;video.srcObject=s;video.hidden=false;await video.play();
+  if(epoch!==n)return;
+  start.hidden=true;message(view?'Center one material label or traveler in the camera.':'Center the original production traveler in the camera.');
+  frame(n);
+ }catch(e){if(epoch===n){stop();message('Camera could not open ('+e.name+'). Check camera permission or return to manual entry.',true)}}
+};
+back.onclick=()=>finish();
+window.addEventListener('pagehide',stop);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready){stop();message('Camera paused. Tap Start Camera to resume.')}});
+(async()=>{
+ if(!app||(!view&&mode!=='replacement'))return;
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(app))),v=>v.toString(16).padStart(2,'0')).join('');
+ if(hash!=='d0332ce6ea1d453ab4780ba80836ba2777a2ed6c95f2a4581fc716dc9379a5c0')throw Error('Open this page from AMTECH Production.');
+ ready=true;back.hidden=false;
+ el('title').textContent=view?'View Material':'Replacement Production';
+ if(typeof jsQR!=='function'||!navigator.mediaDevices?.getUserMedia)throw Error('Scanner did not load. Check the connection and camera permissions.');
+ start.hidden=false;message(view?'Scan a TTM material label or production traveler.':'Scan the original production traveler. Enter HOLD IDs manually.');
+})().catch(e=>message(e.message,true));
+</script></body></html>
